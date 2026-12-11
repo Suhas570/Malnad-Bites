@@ -42,3 +42,7 @@ Thumbs.db
 *.sln
 *.sw?
 *.local
+
+# Duplicate root-level copy of public/malnad-loading.mp4 (Vite serves public/)
+/malnad-loading.mp4
+
