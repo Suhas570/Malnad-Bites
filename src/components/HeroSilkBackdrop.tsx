@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 interface HeroSilkBackdropProps {
   activeSlide: number;
 }
@@ -112,49 +114,100 @@ const SILK_PALETTES: SilkPalette[] = [
   },
 ];
 
+function SilkStack({
+  palette,
+  className,
+  opacity,
+}: {
+  palette: SilkPalette;
+  className?: string;
+  opacity: number;
+}) {
+  return (
+    <div
+      className={`absolute inset-0 transition-opacity duration-[650ms] ease-[cubic-bezier(0.65,0,0.35,1)] ${className ?? ''}`}
+      style={{ opacity }}
+    >
+      {/* Deep velvet crease & silk base concentrated behind right 60% stage */}
+      <div
+        className="hero-silk-fold-a absolute -inset-[18%] opacity-90 md:blur-2xl will-change-transform"
+        style={{ background: palette.foldA }}
+      />
+
+      {/* Sculptural sweeping conic fabric folds */}
+      <div
+        className="hero-silk-fold-b absolute -inset-[18%] opacity-85 md:blur-[46px] will-change-transform"
+        style={{ background: palette.foldB }}
+      />
+
+      {/* Diagonal draped silk waves behind the packet */}
+      <div
+        className="hero-silk-fold-c absolute -inset-[16%] opacity-75 md:blur-[28px] will-change-transform"
+        style={{
+          background: palette.foldC,
+          maskImage:
+            'radial-gradient(ellipse 72% 78% at 68% 50%, black 35%, rgba(0, 0, 0, 0.5) 68%, transparent 95%)',
+          WebkitMaskImage:
+            'radial-gradient(ellipse 72% 78% at 68% 50%, black 35%, rgba(0, 0, 0, 0.5) 68%, transparent 95%)',
+        }}
+      />
+
+      {/* Satin edge crest & warm specular sheen */}
+      <div
+        className="hero-silk-sheen absolute -inset-[12%] md:blur-xl mix-blend-screen will-change-transform"
+        style={{ background: palette.sheen }}
+      />
+    </div>
+  );
+}
+
 export function HeroSilkBackdrop({ activeSlide }: HeroSilkBackdropProps) {
+  const [currentSlide, setCurrentSlide] = useState(activeSlide);
+  const [prevSlide, setPrevSlide] = useState<number | null>(null);
+  const [exitingVisible, setExitingVisible] = useState(false);
+
+  if (activeSlide !== currentSlide) {
+    setPrevSlide(currentSlide);
+    setCurrentSlide(activeSlide);
+    setExitingVisible(true);
+  }
+
+  useEffect(() => {
+    if (prevSlide === null) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setExitingVisible(false);
+      });
+    });
+
+    const unmountTimer = window.setTimeout(() => {
+      setPrevSlide(null);
+    }, 700);
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(unmountTimer);
+    };
+  }, [currentSlide, prevSlide]);
+
+  const activePalette = SILK_PALETTES[currentSlide] ?? SILK_PALETTES[0];
+  const prevPalette = prevSlide !== null ? SILK_PALETTES[prevSlide] : null;
+
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      {SILK_PALETTES.map((palette, idx) => {
-        const isVisible = idx === activeSlide;
-        return (
-          <div
-            key={palette.id}
-            className="absolute inset-0 transition-opacity duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
-            style={{ opacity: isVisible ? 1 : 0 }}
-          >
-            {/* Deep velvet crease & silk base concentrated behind right 60% stage */}
-            <div
-              className="hero-silk-fold-a absolute -inset-[18%] opacity-90 blur-2xl will-change-transform"
-              style={{ background: palette.foldA }}
-            />
-
-            {/* Sculptural sweeping conic fabric folds */}
-            <div
-              className="hero-silk-fold-b absolute -inset-[18%] opacity-85 blur-[46px] will-change-transform"
-              style={{ background: palette.foldB }}
-            />
-
-            {/* Diagonal draped silk waves behind the packet */}
-            <div
-              className="hero-silk-fold-c absolute -inset-[16%] opacity-75 blur-[28px] will-change-transform"
-              style={{
-                background: palette.foldC,
-                maskImage:
-                  'radial-gradient(ellipse 72% 78% at 68% 50%, black 35%, rgba(0, 0, 0, 0.5) 68%, transparent 95%)',
-                WebkitMaskImage:
-                  'radial-gradient(ellipse 72% 78% at 68% 50%, black 35%, rgba(0, 0, 0, 0.5) 68%, transparent 95%)',
-              }}
-            />
-
-            {/* Satin edge crest & warm specular sheen */}
-            <div
-              className="hero-silk-sheen absolute -inset-[12%] blur-xl mix-blend-screen will-change-transform"
-              style={{ background: palette.sheen }}
-            />
-          </div>
-        );
-      })}
+      <SilkStack key={activePalette.id} palette={activePalette} className="z-0" opacity={1} />
+      {prevPalette ? (
+        <SilkStack
+          key={prevPalette.id}
+          palette={prevPalette}
+          className="z-10"
+          opacity={exitingVisible ? 1 : 0}
+        />
+      ) : null}
     </div>
   );
 }

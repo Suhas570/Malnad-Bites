@@ -32,7 +32,15 @@ export interface HeroSlide {
 function resolveHeroAsset(id: string): ProductAsset {
   const asset = PRODUCT_ASSETS.find((p) => p.id === id)!;
   const webpProduct = SHOWCASE_PRODUCTS.find((p) => p.id === id);
-  return webpProduct ? { ...asset, src: webpProduct.webpSrc } : asset;
+  return webpProduct
+    ? {
+        ...asset,
+        src: webpProduct.webpSrc,
+        width: webpProduct.width,
+        height: webpProduct.height,
+        aspectRatio: webpProduct.aspectRatio,
+      }
+    : asset;
 }
 
 const karumAsset = resolveHeroAsset('product-08');
@@ -206,27 +214,29 @@ interface HeroSlidePacketProps {
   slide: HeroSlide;
   index: number;
   isActive: boolean;
+  isLightweightMobile: boolean;
 }
 
 const HeroSlidePacket = memo(function HeroSlidePacket({
   slide,
   index,
   isActive,
+  isLightweightMobile,
 }: HeroSlidePacketProps) {
   const isolationMode = ISOLATION_MODE_BY_SLIDE[slide.id];
   const isolated = useIsolatedPacketSrc(slide.asset.src, {
-    enabled: Boolean(isolationMode),
+    enabled: index !== 0,
     mode: isolationMode ?? 'white',
   });
-  const resolvedSrc = isolationMode ? isolated.src : slide.asset.src;
-  const resolvedAspectRatio = (isolationMode ? isolated.aspectRatio : undefined) ?? slide.asset.aspectRatio;
-  const isReady = isolationMode ? isolated.isReady : true;
+  const resolvedSrc = isolated.src;
+  const resolvedAspectRatio = slide.asset.aspectRatio;
+  const isReady = index === 0 ? true : isolated.isReady;
   const isNoodles = slide.id === 'classic-masala-noodles';
 
   return (
     <div
       aria-hidden={!isActive}
-      className="absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
+      className="absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-[600ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
       style={{
         opacity: isActive ? 1 : 0,
         transform: isActive ? 'scale(1) translateY(0px)' : 'scale(0.94) translateY(14px)',
@@ -239,8 +249,9 @@ const HeroSlidePacket = memo(function HeroSlidePacket({
         }`}
         style={{
           aspectRatio: String(resolvedAspectRatio),
-          filter:
-            'drop-shadow(0 0 34px rgba(247, 209, 132, 0.38)) drop-shadow(0 0 14px rgba(212, 168, 83, 0.28)) drop-shadow(0 40px 64px rgba(0, 0, 0, 0.94))',
+          filter: isLightweightMobile
+            ? 'drop-shadow(0 16px 22px rgba(0, 0, 0, 0.8))'
+            : 'drop-shadow(0 0 34px rgba(247, 209, 132, 0.38)) drop-shadow(0 0 14px rgba(212, 168, 83, 0.28)) drop-shadow(0 40px 64px rgba(0, 0, 0, 0.94))',
         }}
       >
         <img
@@ -248,7 +259,7 @@ const HeroSlidePacket = memo(function HeroSlidePacket({
           alt={`${slide.title} — ${slide.subtitle}`}
           width={slide.asset.width}
           height={slide.asset.height}
-          loading={index === 0 ? 'eager' : 'lazy'}
+          loading="eager"
           fetchPriority={index === 0 ? 'high' : 'auto'}
           decoding="async"
           className={`h-full w-full select-none object-contain transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none ${
@@ -294,6 +305,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
   const isResizingRef = useRef(false);
   const resizeTimerRef = useRef<number | null>(null);
   const lastScrollYRef = useRef(0);
+  const floatTweenRef = useRef<gsap.core.Tween | null>(null);
 
   const [visitedSlides, setVisitedSlides] = useState<Set<number>>(() => new Set([0]));
   const [isHeroVisible, setIsHeroVisible] = useState(true);
@@ -301,6 +313,37 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
   const [isLightweightMobile, setIsLightweightMobile] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false,
   );
+  const [currentEnvSlide, setCurrentEnvSlide] = useState(activeSlide);
+  const [prevEnvSlide, setPrevEnvSlide] = useState<number | null>(null);
+  const [exitingEnvVisible, setExitingEnvVisible] = useState(false);
+
+  if (activeSlide !== currentEnvSlide) {
+    setPrevEnvSlide(currentEnvSlide);
+    setCurrentEnvSlide(activeSlide);
+    setExitingEnvVisible(true);
+  }
+
+  useEffect(() => {
+    if (prevEnvSlide === null) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setExitingEnvVisible(false);
+      });
+    });
+
+    const unmountTimer = window.setTimeout(() => {
+      setPrevEnvSlide(null);
+    }, 700);
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(unmountTimer);
+    };
+  }, [currentEnvSlide, prevEnvSlide]);
 
   useEffect(() => {
     const mobileQuery = window.matchMedia('(max-width: 767px)');
@@ -310,28 +353,60 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
 
     let idleId: number | null = null;
     let timerId: number | null = null;
+    let triggered = false;
 
-    if (typeof window.requestIdleCallback === 'function') {
-      idleId = window.requestIdleCallback(
-        () => {
-          setShowParticles(true);
-        },
-        { timeout: 600 },
-      );
-    } else {
-      timerId = window.setTimeout(() => {
-        setShowParticles(true);
-      }, 500);
-    }
+    const removeInteractionListeners = () => {
+      window.removeEventListener('pointermove', handleFirstInteraction);
+      window.removeEventListener('pointerdown', handleFirstInteraction);
+      window.removeEventListener('scroll', handleFirstInteraction);
+      window.removeEventListener('keydown', handleFirstInteraction);
+    };
 
-    return () => {
-      mobileQuery.removeEventListener('change', handleMobileChange);
+    const cleanupTriggers = () => {
+      removeInteractionListeners();
       if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
         window.cancelIdleCallback(idleId);
+        idleId = null;
       }
       if (timerId !== null) {
         window.clearTimeout(timerId);
+        timerId = null;
       }
+    };
+
+    const mountParticles = () => {
+      setShowParticles(true);
+    };
+
+    const handleFirstInteraction = () => {
+      if (triggered) return;
+      triggered = true;
+      removeInteractionListeners();
+
+      timerId = window.setTimeout(() => {
+        timerId = null;
+        if (typeof window.requestIdleCallback === 'function') {
+          idleId = window.requestIdleCallback(
+            () => {
+              idleId = null;
+              mountParticles();
+            },
+            { timeout: 1000 },
+          );
+        } else {
+          mountParticles();
+        }
+      }, 1000);
+    };
+
+    window.addEventListener('pointermove', handleFirstInteraction, { passive: true, once: true });
+    window.addEventListener('pointerdown', handleFirstInteraction, { passive: true, once: true });
+    window.addEventListener('scroll', handleFirstInteraction, { passive: true, once: true });
+    window.addEventListener('keydown', handleFirstInteraction, { passive: true, once: true });
+
+    return () => {
+      mobileQuery.removeEventListener('change', handleMobileChange);
+      cleanupTriggers();
     };
   }, []);
 
@@ -347,12 +422,22 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     });
 
     const nextIdx = (activeSlide + 1) % HERO_SLIDES.length;
+    const prevIdx = (activeSlide - 1 + HERO_SLIDES.length) % HERO_SLIDES.length;
     const nextSlide = HERO_SLIDES[nextIdx];
-    const nextMode = ISOLATION_MODE_BY_SLIDE[nextSlide.id];
-    if (nextMode) {
-      preloadIsolatedPacket(nextSlide.asset.src, nextMode);
-    }
+    const prevSlide = HERO_SLIDES[prevIdx];
+    preloadIsolatedPacket(nextSlide.asset.src, ISOLATION_MODE_BY_SLIDE[nextSlide.id] ?? 'white');
+    preloadIsolatedPacket(prevSlide.asset.src, ISOLATION_MODE_BY_SLIDE[prevSlide.id] ?? 'white');
   }, [activeSlide]);
+
+  useEffect(() => {
+    const tween = floatTweenRef.current;
+    if (!tween) return;
+    if (isHeroVisible) {
+      tween.play();
+    } else {
+      tween.pause();
+    }
+  }, [isHeroVisible]);
 
   useEffect(() => {
     const el = outerRef.current;
@@ -408,7 +493,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
         isProgrammaticScrollRef.current = false;
         lastScrollYRef.current = window.scrollY;
       },
-      prefersReducedMotion ? 50 : 900,
+      prefersReducedMotion ? 50 : 650,
     );
   }, []);
 
@@ -439,6 +524,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
       '(prefers-reduced-motion: reduce)',
     ).matches;
     const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+    const isMobileViewport = window.matchMedia('(max-width: 767px)').matches;
 
     lastScrollYRef.current = window.scrollY;
 
@@ -499,14 +585,16 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
       }
 
       if (!prefersReducedMotion) {
-        gsap.from('.hero-reveal', {
-          y: 26,
-          opacity: 0,
-          duration: 0.95,
-          stagger: 0.09,
-          ease: 'power3.out',
-          clearProps: 'transform,opacity',
-        });
+        if (!isMobileViewport) {
+          gsap.from('.hero-reveal', {
+            y: 26,
+            opacity: 0,
+            duration: 0.95,
+            stagger: 0.09,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+          });
+        }
 
         if (outerRef.current && scrollZoomRef.current) {
           gsap.to(scrollZoomRef.current, {
@@ -517,7 +605,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
               trigger: outerRef.current,
               start: 'top top',
               end: 'bottom bottom',
-              scrub: 0.75,
+              scrub: 0.45,
             },
           });
         }
@@ -531,24 +619,25 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
               trigger: outerRef.current,
               start: 'top top',
               end: 'bottom bottom',
-              scrub: 0.75,
+              scrub: 0.45,
             },
           });
         }
 
         // Subtle zero-gravity suspension layered cleanly inside parallaxStageRef
-        if (floatStageRef.current) {
+        if (!isMobileViewport && floatStageRef.current) {
           gsap.set(floatStageRef.current, {
             transformPerspective: 1200,
             y: -11,
             rotateZ: -2.2,
             rotateY: -3,
           });
-          gsap.to(floatStageRef.current, {
+          floatTweenRef.current = gsap.to(floatStageRef.current, {
             y: 11,
             rotateZ: 1.4,
             rotateY: 3,
             duration: 4.8,
+            delay: 1.0,
             ease: 'sine.inOut',
             yoyo: true,
             repeat: -1,
@@ -589,6 +678,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
       quickYRef.current = null;
       quickRotXRef.current = null;
       quickRotYRef.current = null;
+      floatTweenRef.current = null;
       ctx.revert();
     };
   }, []);
@@ -661,21 +751,27 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
         aria-label="Featured products showcase"
         className="sticky top-0 flex h-[100svh] min-h-[620px] w-full items-center overflow-hidden overflow-x-hidden"
       >
-        {/* Crossfading cinematic environments */}
-        {HERO_SLIDES.map((slide, idx) => {
-          const isActive = idx === activeSlide;
-          return (
-            <div
-              key={slide.id}
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 transition-opacity duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
-              style={{
-                background: slide.envBg,
-                opacity: isActive ? 1 : 0,
-              }}
-            />
-          );
-        })}
+        {/* Crossfading cinematic environments (2-slot crossfade) */}
+        <div
+          key={currentSlide.id}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: currentSlide.envBg,
+            opacity: 1,
+          }}
+        />
+        {prevEnvSlide !== null && HERO_SLIDES[prevEnvSlide] ? (
+          <div
+            key={`${HERO_SLIDES[prevEnvSlide].id}-exit`}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-[650ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
+            style={{
+              background: HERO_SLIDES[prevEnvSlide].envBg,
+              opacity: exitingEnvVisible ? 1 : 0,
+            }}
+          />
+        ) : null}
 
         {/* Layered burgundy & deep forest-green silk/fabric light folds */}
         <HeroSilkBackdrop activeSlide={activeSlide} />
@@ -686,7 +782,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
           className="hero-god-rays pointer-events-none absolute inset-0 overflow-hidden mix-blend-screen will-change-transform"
         >
           <div
-            className="absolute -inset-[14%] blur-2xl"
+            className="absolute -inset-[14%] md:blur-2xl"
             style={{
               background:
                 'conic-gradient(from 198deg at 76% 10%, transparent 0deg, rgba(247, 209, 132, 0.16) 14deg, transparent 28deg, rgba(212, 168, 83, 0.18) 42deg, transparent 58deg, rgba(247, 209, 132, 0.14) 72deg, transparent 92deg, transparent 360deg)',
@@ -697,7 +793,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
             }}
           />
           <div
-            className="absolute -inset-[10%] blur-xl"
+            className="absolute -inset-[10%] md:blur-xl"
             style={{
               background:
                 'linear-gradient(138deg, transparent 36%, rgba(247, 209, 132, 0.1) 49%, rgba(212, 168, 83, 0.14) 54%, transparent 67%)',
@@ -715,19 +811,24 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
         >
-          {HERO_SLIDES.map((slide, idx) => {
-            const isActive = idx === activeSlide;
-            return (
-              <div
-                key={`${slide.id}-spot`}
-                className="absolute inset-0 transition-opacity duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
-                style={{
-                  background: slide.envSpotlight,
-                  opacity: isActive ? 1 : 0,
-                }}
-              />
-            );
-          })}
+          <div
+            key={`${currentSlide.id}-spot`}
+            className="absolute inset-0"
+            style={{
+              background: currentSlide.envSpotlight,
+              opacity: 1,
+            }}
+          />
+          {prevEnvSlide !== null && HERO_SLIDES[prevEnvSlide] ? (
+            <div
+              key={`${HERO_SLIDES[prevEnvSlide].id}-spot-exit`}
+              className="absolute inset-0 transition-opacity duration-[650ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
+              style={{
+                background: HERO_SLIDES[prevEnvSlide].envSpotlight,
+                opacity: exitingEnvVisible ? 1 : 0,
+              }}
+            />
+          ) : null}
           <div
             className="hero-grain absolute inset-0 opacity-60 mix-blend-overlay"
             aria-hidden="true"
@@ -769,14 +870,14 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
                 {/* Layered warm golden rim-light aura & deep backdrop halo behind packet */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -inset-[14%] rounded-full blur-3xl transition-all duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
+                  className="pointer-events-none absolute -inset-[14%] rounded-full md:blur-3xl transition-all duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
                   style={{
                     background: `radial-gradient(circle at 48% 46%, ${currentSlide.rimGlow} 0%, ${currentSlide.haloColor} 48%, transparent 76%)`,
                   }}
                 />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-[4%] rounded-full blur-2xl transition-all duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
+                  className="pointer-events-none absolute inset-[4%] rounded-full md:blur-2xl transition-all duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
                   style={{
                     background: `radial-gradient(ellipse 64% 74% at 52% 48%, ${currentSlide.rimGlowSecondary} 0%, transparent 70%)`,
                   }}
@@ -784,7 +885,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
                 {/* Directional warm golden highlight behind upper-right edge of the packet */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -inset-[6%] rounded-full blur-2xl transition-opacity duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
+                  className="pointer-events-none absolute -inset-[6%] rounded-full md:blur-2xl transition-opacity duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
                   style={{
                     background:
                       'radial-gradient(ellipse 46% 52% at 68% 30%, rgba(247, 209, 132, 0.3) 0%, rgba(212, 168, 83, 0.14) 44%, transparent 74%)',
@@ -793,7 +894,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
                 {/* Deep grounding shadow contrast against the silk backdrop */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-[14%] -bottom-[6%] h-[22%] rounded-full blur-2xl"
+                  className="pointer-events-none absolute inset-x-[14%] -bottom-[6%] h-[22%] rounded-full md:blur-2xl"
                   style={{
                     background:
                       'radial-gradient(ellipse 68% 58% at 50% 50%, rgba(5, 2, 3, 0.85) 0%, rgba(8, 5, 6, 0.48) 54%, transparent 82%)',
@@ -816,6 +917,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
                         slide={slide}
                         index={idx}
                         isActive={idx === activeSlide}
+                        isLightweightMobile={isLightweightMobile}
                       />
                     );
                   })}

@@ -1,15 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SHOWCASE_PRODUCTS } from '../data/showcaseAssets';
 import { gsap } from '../lib/gsap';
-import { useIsolatedPacketSrc } from '../lib/useIsolatedPacketSrc';
+import { preloadIsolatedPacket } from '../lib/useIsolatedPacketSrc';
 import { useNearViewport } from '../lib/useNearViewport';
-
-const NEUTRAL_STUDIO_IDS = new Set([
-  'product-01',
-  'product-02',
-  'product-12',
-  'product-18',
-]);
 
 type RGB = [number, number, number];
 
@@ -18,209 +11,119 @@ export interface DominantPalette {
   secondary: RGB;
 }
 
-const FALLBACK_PALETTE: DominantPalette = {
-  primary: [212, 168, 83], // #D4A853 warm gold
-  secondary: [168, 122, 42],
-};
-
-const paletteCache = new Map<string, DominantPalette>();
-const paletteInFlight = new Map<string, Promise<DominantPalette>>();
-
-interface ColorBucket {
-  rSum: number;
-  gSum: number;
-  bSum: number;
-  count: number;
-  weight: number;
-}
-
-function colorDistance(a: RGB, b: RGB): number {
-  const dr = a[0] - b[0];
-  const dg = a[1] - b[1];
-  const db = a[2] - b[2];
-  return Math.sqrt(dr * dr + dg * dg + db * db);
-}
-
 function rgbString([r, g, b]: RGB, alpha = 1): string {
   return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-/**
- * Downsamples an isolated packet image to 32x32 on an offscreen canvas,
- * ignores transparent and extreme near-white/near-black pixels, and returns
- * the packet's primary and secondary dominant RGB colours.
- */
-export function extractDominantPalette(src: string): Promise<DominantPalette> {
-  const cached = paletteCache.get(src);
-  if (cached) return Promise.resolve(cached);
-
-  const existing = paletteInFlight.get(src);
-  if (existing) return existing;
-
-  const promise = new Promise<DominantPalette>((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-
-    img.onload = () => {
-      try {
-        const size = 32;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) {
-          resolve(FALLBACK_PALETTE);
-          return;
-        }
-
-        ctx.clearRect(0, 0, size, size);
-        ctx.drawImage(img, 0, 0, size, size);
-        const { data } = ctx.getImageData(0, 0, size, size);
-
-        const buckets = new Map<number, ColorBucket>();
-
-        for (let i = 0; i < data.length; i += 4) {
-          const a = data[i + 3];
-          if (a < 128) continue;
-
-          const r = data[i];
-          const g = data[i + 1];
-          const b = data[i + 2];
-
-          const maxC = Math.max(r, g, b);
-          const minC = Math.min(r, g, b);
-          const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-
-          // Ignore extreme near-white and near-black pixels
-          if ((r > 234 && g > 234 && b > 234) || luma > 240) continue;
-          if ((r < 22 && g < 22 && b < 22) || luma < 18) continue;
-
-          const saturation = maxC === 0 ? 0 : (maxC - minC) / maxC;
-          const weight = 1 + saturation * 1.75;
-
-          // 4-bit per channel quantization (4096 possible buckets)
-          const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
-          const bucket = buckets.get(key);
-          if (bucket) {
-            bucket.rSum += r * weight;
-            bucket.gSum += g * weight;
-            bucket.bSum += b * weight;
-            bucket.count += 1;
-            bucket.weight += weight;
-          } else {
-            buckets.set(key, {
-              rSum: r * weight,
-              gSum: g * weight,
-              bSum: b * weight,
-              count: 1,
-              weight,
-            });
-          }
-        }
-
-        if (buckets.size === 0) {
-          resolve(FALLBACK_PALETTE);
-          return;
-        }
-
-        const sorted = Array.from(buckets.values()).sort(
-          (a, b) => b.weight - a.weight,
-        );
-
-        const toRGB = (bucket: ColorBucket): RGB => [
-          Math.round(bucket.rSum / bucket.weight),
-          Math.round(bucket.gSum / bucket.weight),
-          Math.round(bucket.bSum / bucket.weight),
-        ];
-
-        const primary = toRGB(sorted[0]);
-        let secondary: RGB | null = null;
-
-        for (let i = 1; i < sorted.length; i++) {
-          const candidate = toRGB(sorted[i]);
-          if (colorDistance(primary, candidate) >= 54) {
-            secondary = candidate;
-            break;
-          }
-        }
-
-        if (!secondary) {
-          secondary =
-            sorted.length > 1
-              ? toRGB(sorted[1])
-              : [
-                  Math.max(24, Math.round(primary[0] * 0.72)),
-                  Math.max(20, Math.round(primary[1] * 0.72)),
-                  Math.max(18, Math.round(primary[2] * 0.72)),
-                ];
-        }
-
-        const result: DominantPalette = { primary, secondary };
-        paletteCache.set(src, result);
-        resolve(result);
-      } catch {
-        resolve(FALLBACK_PALETTE);
-      }
-    };
-
-    img.onerror = () => {
-      resolve(FALLBACK_PALETTE);
-    };
-
-    img.src = src;
-  }).finally(() => {
-    paletteInFlight.delete(src);
-  });
-
-  paletteInFlight.set(src, promise);
-  return promise;
-}
-
 export function ProductSpotlightSection() {
   const [activeIndex, setActiveIndex] = useState(0);
-  const [palette, setPalette] = useState<DominantPalette>(FALLBACK_PALETTE);
+  const [displayedIndex, setDisplayedIndex] = useState(0);
+  const [exitingIndex, setExitingIndex] = useState<number | null>(null);
+  const [exitingVisible, setExitingVisible] = useState(false);
+  const [isSectionVisible, setIsSectionVisible] = useState(false);
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const infoRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const floatRef = useRef<HTMLDivElement | null>(null);
+  const floatTweenRef = useRef<gsap.core.Tween | null>(null);
+  const displayedIndexRef = useRef(0);
   const nearViewport = useNearViewport(sectionRef, '350px');
+
+  displayedIndexRef.current = displayedIndex;
 
   const totalProducts = SHOWCASE_PRODUCTS.length;
   const product = SHOWCASE_PRODUCTS[activeIndex];
-  const isolationMode = NEUTRAL_STUDIO_IDS.has(product.id)
-    ? 'neutral-studio'
-    : 'white';
+  const palette: DominantPalette = product.dominantPalette;
+  const displayedProduct = SHOWCASE_PRODUCTS[displayedIndex];
+  const exitingProduct = exitingIndex !== null ? SHOWCASE_PRODUCTS[exitingIndex] : null;
 
-  const { src: isolatedSrc, isReady } = useIsolatedPacketSrc(product.webpSrc, {
-    enabled: nearViewport,
-    mode: isolationMode,
-  });
-
+  // Track viewport visibility to pause the infinite float tween when off-screen
   useEffect(() => {
-    if (!nearViewport) return;
-    let cancelled = false;
-    const cached = paletteCache.get(isolatedSrc);
-
-    if (cached) {
-      setPalette(cached);
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsSectionVisible(true);
       return;
     }
 
-    if (!isReady) {
-      setPalette(FALLBACK_PALETTE);
-    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsSectionVisible(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.01 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
-    extractDominantPalette(isolatedSrc).then((nextPalette) => {
-      if (!cancelled) {
-        setPalette(nextPalette);
-      }
+  useEffect(() => {
+    const tween = floatTweenRef.current;
+    if (!tween) return;
+    if (isSectionVisible) {
+      tween.play();
+    } else {
+      tween.pause();
+    }
+  }, [isSectionVisible]);
+
+  // Preload active, previous, and next spotlight packets when near viewport
+  useEffect(() => {
+    if (!nearViewport) return;
+
+    const prevIdx = (activeIndex - 1 + totalProducts) % totalProducts;
+    const nextIdx = (activeIndex + 1) % totalProducts;
+
+    preloadIsolatedPacket(SHOWCASE_PRODUCTS[activeIndex].webpSrc);
+    preloadIsolatedPacket(SHOWCASE_PRODUCTS[prevIdx].webpSrc);
+    preloadIsolatedPacket(SHOWCASE_PRODUCTS[nextIdx].webpSrc);
+  }, [activeIndex, nearViewport, totalProducts]);
+
+  // Keep the currently displayed packet visible until the target packet is decoded,
+  // then crossfade cleanly in 400ms with zero blank-frame flicker
+  useEffect(() => {
+    if (activeIndex === displayedIndexRef.current) return;
+
+    let cancelled = false;
+    const targetProduct = SHOWCASE_PRODUCTS[activeIndex];
+
+    preloadIsolatedPacket(targetProduct.webpSrc).then(() => {
+      if (cancelled) return;
+      const previous = displayedIndexRef.current;
+      if (previous === activeIndex) return;
+      setExitingIndex(previous);
+      setDisplayedIndex(activeIndex);
+      setExitingVisible(true);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [isolatedSrc, isReady, nearViewport]);
+  }, [activeIndex]);
+
+  useEffect(() => {
+    if (exitingIndex === null) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setExitingVisible(false);
+      });
+    });
+
+    const unmountTimer = window.setTimeout(() => {
+      setExitingIndex(null);
+    }, 450);
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(unmountTimer);
+    };
+  }, [displayedIndex, exitingIndex]);
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia(
@@ -262,17 +165,21 @@ export function ProductSpotlightSection() {
       }
 
       if (floatRef.current) {
-        gsap.to(floatRef.current, {
+        floatTweenRef.current = gsap.to(floatRef.current, {
           y: -10,
           duration: 3.4,
           ease: 'sine.inOut',
           repeat: -1,
           yoyo: true,
+          paused: !isSectionVisible,
         });
       }
     }, sectionRef);
 
-    return () => ctx.revert();
+    return () => {
+      floatTweenRef.current = null;
+      ctx.revert();
+    };
   }, []);
 
   const handlePrev = useCallback(() => {
@@ -518,26 +425,44 @@ export function ProductSpotlightSection() {
 
             <div
               ref={floatRef}
-              className="group relative z-10 flex items-center justify-center"
+              className="group relative z-10 flex h-[280px] w-full items-center justify-center sm:h-[430px] lg:h-[520px]"
             >
               <img
-                key={product.id}
-                src={isolatedSrc}
-                alt={product.name}
-                width={product.width}
-                height={product.height}
+                src={displayedProduct.webpSrc}
+                alt={displayedProduct.name}
+                width={displayedProduct.width}
+                height={displayedProduct.height}
+                loading="eager"
                 decoding="async"
                 draggable={false}
-                className={`h-[280px] w-auto max-w-full object-contain transition-[opacity,transform] duration-500 ease-out group-hover:-translate-y-2 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:translate-y-0 motion-reduce:group-hover:scale-100 sm:h-[430px] lg:h-[520px] ${
-                  isReady ? 'opacity-100' : 'opacity-0'
-                }`}
+                className="h-full w-auto max-w-full object-contain transition-transform duration-500 ease-out group-hover:-translate-y-2 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:translate-y-0 motion-reduce:group-hover:scale-100"
                 style={{
                   filter: `drop-shadow(0 28px 38px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 34px ${rgbString(
-                    palette.primary,
+                    displayedProduct.dominantPalette.primary,
                     0.34,
                   )})`,
                 }}
               />
+              {exitingProduct ? (
+                <img
+                  src={exitingProduct.webpSrc}
+                  alt=""
+                  aria-hidden="true"
+                  width={exitingProduct.width}
+                  height={exitingProduct.height}
+                  loading="eager"
+                  decoding="async"
+                  draggable={false}
+                  className="pointer-events-none absolute inset-0 m-auto h-full w-auto max-w-full object-contain transition-opacity duration-[400ms] ease-out motion-reduce:transition-none"
+                  style={{
+                    opacity: exitingVisible ? 1 : 0,
+                    filter: `drop-shadow(0 28px 38px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 34px ${rgbString(
+                      exitingProduct.dominantPalette.primary,
+                      0.34,
+                    )})`,
+                  }}
+                />
+              ) : null}
             </div>
           </div>
         </div>

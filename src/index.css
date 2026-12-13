@@ -161,6 +161,17 @@ body {
   animation: godRaysShimmer 14s ease-in-out infinite;
 }
 
+@media (max-width: 767px) {
+  .hero-silk-fold-a,
+  .hero-silk-fold-b,
+  .hero-silk-fold-c,
+  .hero-silk-sheen,
+  .hero-god-rays {
+    animation: none;
+    will-change: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

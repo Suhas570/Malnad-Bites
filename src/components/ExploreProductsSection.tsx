@@ -65,17 +65,21 @@ const ExploreProductCard = memo(function ExploreProductCard({
   return (
     <article className="group flex flex-col rounded-2xl border border-[#F4EFE6]/10 bg-[#12100E] p-4 transition-[transform,border-color] duration-300 hover:-translate-y-1 hover:border-[#D4A853]/45 motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-5">
       <div className="relative flex h-[230px] w-full items-center justify-center overflow-hidden rounded-xl bg-[#0B0A08] p-4 sm:h-[260px]">
-        <img
-          src={isolatedSrc}
-          alt={product.name}
-          width={product.width}
-          height={product.height}
-          loading="lazy"
-          decoding="async"
-          className={`max-h-full max-w-full object-contain transition-[opacity,transform] duration-300 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100 ${
-            isReady ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
+        {enabled ? (
+          <img
+            src={isolatedSrc}
+            alt={product.name}
+            width={product.width}
+            height={product.height}
+            loading="lazy"
+            decoding="async"
+            className={`max-h-full max-w-full object-contain transition-[opacity,transform] duration-300 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100 ${
+              isReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        ) : (
+          <div aria-hidden="true" className="h-full w-full" />
+        )}
       </div>
 
       <div className="mt-4 flex items-baseline gap-2.5">

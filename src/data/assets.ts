@@ -1,4 +1,4 @@
-import malnadLogo from '../malnad2.png';
+import malnadLogo from '../assets/webp/malnad2-logo.webp';
 import product01 from '../../product-photos/product-01-chaat-masala-katori.jpeg';
 import product02 from '../../product-photos/product-02-animals.jpeg';
 import product03 from '../../product-photos/product-03-masala-fingers.jpg';
@@ -33,7 +33,7 @@ export interface ProductAsset {
 }
 
 export const BRAND_LOGO = {
-  filename: 'malnad2.png',
+  filename: 'malnad2-logo.webp',
   src: malnadLogo,
 } as const;
 

@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { SHOWCASE_PRODUCTS, ShowcaseProduct } from '../data/showcaseAssets';
 import { gsap } from '../lib/gsap';
-import { useIsolatedPacketSrc } from '../lib/useIsolatedPacketSrc';
+import { preloadIsolatedPacket, useIsolatedPacketSrc } from '../lib/useIsolatedPacketSrc';
 import { useNearViewport } from '../lib/useNearViewport';
 
 const INITIAL_INDEX = Math.min(2, Math.max(0, SHOWCASE_PRODUCTS.length - 1));
@@ -292,7 +292,7 @@ interface IsolatedPacketItemProps {
   product: ShowcaseProduct;
   index: number;
   isActive: boolean;
-  enabled: boolean;
+  shouldLoad: boolean;
   onSelect: (index: number) => void;
   registerRef: (index: number, el: HTMLButtonElement | null) => void;
 }
@@ -301,13 +301,13 @@ const IsolatedPacketItem = memo(function IsolatedPacketItem({
   product,
   index,
   isActive,
-  enabled,
+  shouldLoad,
   onSelect,
   registerRef,
 }: IsolatedPacketItemProps) {
   const mode = NEUTRAL_STUDIO_IDS.has(product.id) ? 'neutral-studio' : 'white';
   const { src, isReady } = useIsolatedPacketSrc(product.webpSrc, {
-    enabled,
+    enabled: shouldLoad,
     mode,
   });
 
@@ -321,22 +321,26 @@ const IsolatedPacketItem = memo(function IsolatedPacketItem({
       style={{ transformStyle: 'preserve-3d', willChange: 'transform, opacity' }}
       className="group relative flex h-[270px] w-[190px] shrink-0 snap-center cursor-pointer items-center justify-center bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A853]/70 focus-visible:ring-offset-4 focus-visible:ring-offset-[#080706] sm:h-[320px] sm:w-[225px] md:h-[350px] md:w-[248px] lg:h-[380px] lg:w-[270px]"
     >
-      <img
-        src={src}
-        alt={product.name}
-        width={product.width}
-        height={product.height}
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-        className={`h-full w-full object-contain transition-[opacity,transform] duration-500 ease-out group-hover:-translate-y-2.5 group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:translate-y-0 motion-reduce:group-hover:scale-100 ${
-          isReady ? 'opacity-100' : 'opacity-0'
-        } ${
-          isActive
-            ? 'drop-shadow-[0_20px_32px_rgba(0,0,0,0.85)] drop-shadow-[0_0_26px_rgba(212,168,83,0.42)] group-hover:drop-shadow-[0_24px_36px_rgba(0,0,0,0.9)] group-hover:drop-shadow-[0_0_36px_rgba(242,197,114,0.62)]'
-            : 'drop-shadow-[0_14px_22px_rgba(0,0,0,0.75)] drop-shadow-[0_0_10px_rgba(212,168,83,0.12)] group-hover:drop-shadow-[0_20px_30px_rgba(0,0,0,0.85)] group-hover:drop-shadow-[0_0_28px_rgba(212,168,83,0.46)]'
-        }`}
-      />
+      {shouldLoad ? (
+        <img
+          src={src}
+          alt={product.name}
+          width={product.width}
+          height={product.height}
+          loading="eager"
+          decoding="async"
+          draggable={false}
+          className={`h-full w-full object-contain transition-[opacity,transform] duration-500 ease-out group-hover:-translate-y-2.5 group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:translate-y-0 motion-reduce:group-hover:scale-100 ${
+            isReady ? 'opacity-100' : 'opacity-0'
+          } ${
+            isActive
+              ? 'drop-shadow-[0_20px_32px_rgba(0,0,0,0.85)] drop-shadow-[0_0_26px_rgba(212,168,83,0.42)] group-hover:drop-shadow-[0_24px_36px_rgba(0,0,0,0.9)] group-hover:drop-shadow-[0_0_36px_rgba(242,197,114,0.62)]'
+              : 'drop-shadow-[0_14px_22px_rgba(0,0,0,0.75)] drop-shadow-[0_0_10px_rgba(212,168,83,0.12)] group-hover:drop-shadow-[0_20px_30px_rgba(0,0,0,0.85)] group-hover:drop-shadow-[0_0_28px_rgba(212,168,83,0.46)]'
+          }`}
+        />
+      ) : (
+        <div aria-hidden="true" className="h-full w-full" />
+      )}
     </button>
   );
 });
@@ -357,9 +361,73 @@ export function ProductShowcaseSection() {
   });
 
   const [activeIndex, setActiveIndex] = useState(INITIAL_INDEX);
+  const [visitedIndices, setVisitedIndices] = useState<Set<number>>(
+    () => new Set([INITIAL_INDEX]),
+  );
   const [isDragging, setIsDragging] = useState(false);
   const [isSectionVisible, setIsSectionVisible] = useState(false);
   const nearViewport = useNearViewport(sectionRef, '350px');
+
+  const [currentBgIndex, setCurrentBgIndex] = useState(INITIAL_INDEX);
+  const [prevBgIndex, setPrevBgIndex] = useState<number | null>(null);
+  const [exitingBgVisible, setExitingBgVisible] = useState(false);
+
+  if (activeIndex !== currentBgIndex) {
+    setPrevBgIndex(currentBgIndex);
+    setCurrentBgIndex(activeIndex);
+    setExitingBgVisible(true);
+  }
+
+  useEffect(() => {
+    if (prevBgIndex === null) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setExitingBgVisible(false);
+      });
+    });
+
+    const unmountTimer = window.setTimeout(() => {
+      setPrevBgIndex(null);
+    }, 550);
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(unmountTimer);
+    };
+  }, [currentBgIndex, prevBgIndex]);
+
+  useEffect(() => {
+    if (!nearViewport) return;
+
+    setVisitedIndices((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (let offset = -3; offset <= 3; offset++) {
+        const idx = activeIndex + offset;
+        if (idx >= 0 && idx < SHOWCASE_PRODUCTS.length && !next.has(idx)) {
+          next.add(idx);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+
+    const preloadOffsets = [-1, 1, -2, 2];
+    for (const offset of preloadOffsets) {
+      const idx = activeIndex + offset;
+      if (idx >= 0 && idx < SHOWCASE_PRODUCTS.length) {
+        const target = SHOWCASE_PRODUCTS[idx];
+        preloadIsolatedPacket(
+          target.webpSrc,
+          NEUTRAL_STUDIO_IDS.has(target.id) ? 'neutral-studio' : 'white',
+        );
+      }
+    }
+  }, [activeIndex, nearViewport]);
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -384,17 +452,27 @@ export function ProductShowcaseSection() {
     const track = trackRef.current;
     if (!track) return INITIAL_INDEX;
 
-    const trackRect = track.getBoundingClientRect();
-    const trackCenter = trackRect.left + trackRect.width / 2;
+    // Pure READ pass: collect layout measurements without interleaving style writes
+    const trackScrollLeft = track.scrollLeft;
+    const trackHalfWidth = track.clientWidth / 2;
 
     let closestIndex = 0;
     let minDistance = Number.POSITIVE_INFINITY;
 
-    itemRefs.current.forEach((el, index) => {
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const itemCenter = rect.left + rect.width / 2;
-      const rawDelta = itemCenter - trackCenter;
+    const pendingWrites: {
+      el: HTMLButtonElement;
+      transform: string;
+      opacity: string;
+      zIndex: string;
+    }[] = [];
+
+    for (let index = 0; index < itemRefs.current.length; index++) {
+      const el = itemRefs.current[index];
+      if (!el) continue;
+
+      const itemWidth = el.offsetWidth;
+      const itemCenter = el.offsetLeft + itemWidth / 2 - trackScrollLeft;
+      const rawDelta = itemCenter - trackHalfWidth;
       const absDelta = Math.abs(rawDelta);
 
       if (absDelta < minDistance) {
@@ -402,7 +480,7 @@ export function ProductShowcaseSection() {
         closestIndex = index;
       }
 
-      const unit = Math.max(rect.width * 1.12, 200);
+      const unit = Math.max(itemWidth * 1.12, 200);
       const d = rawDelta / unit;
       const clampedD = Math.max(-2.6, Math.min(2.6, d));
       const absD = Math.abs(clampedD);
@@ -414,14 +492,25 @@ export function ProductShowcaseSection() {
       const opacity = Math.max(0.32, 1 - absD * 0.28);
       const zIndex = Math.max(1, Math.round(30 - absD * 10));
 
-      el.style.transform = `perspective(1400px) translate3d(0px, ${translateY.toFixed(
-        2,
-      )}px, ${translateZ.toFixed(2)}px) rotateY(${rotateY.toFixed(
-        2,
-      )}deg) scale(${scale.toFixed(4)})`;
-      el.style.opacity = opacity.toFixed(3);
-      el.style.zIndex = String(zIndex);
-    });
+      pendingWrites.push({
+        el,
+        transform: `perspective(1400px) translate3d(0px, ${translateY.toFixed(
+          2,
+        )}px, ${translateZ.toFixed(2)}px) rotateY(${rotateY.toFixed(
+          2,
+        )}deg) scale(${scale.toFixed(4)})`,
+        opacity: opacity.toFixed(3),
+        zIndex: String(zIndex),
+      });
+    }
+
+    // Pure WRITE pass: apply all transforms/opacities/zIndex in a single batch
+    for (let i = 0; i < pendingWrites.length; i++) {
+      const write = pendingWrites[i];
+      write.el.style.transform = write.transform;
+      write.el.style.opacity = write.opacity;
+      write.el.style.zIndex = write.zIndex;
+    }
 
     return closestIndex;
   }, []);
@@ -438,13 +527,10 @@ export function ProductShowcaseSection() {
       const resolvedBehavior: ScrollBehavior =
         behavior ?? (prefersReducedMotion ? 'auto' : 'smooth');
 
-      const trackRect = track.getBoundingClientRect();
-      const itemRect = item.getBoundingClientRect();
-      const delta =
-        itemRect.left + itemRect.width / 2 - (trackRect.left + trackRect.width / 2);
+      const targetLeft = item.offsetLeft + item.offsetWidth / 2 - track.clientWidth / 2;
 
       track.scrollTo({
-        left: track.scrollLeft + delta,
+        left: targetLeft,
         behavior: resolvedBehavior,
       });
 
@@ -468,6 +554,8 @@ export function ProductShowcaseSection() {
   }, [updateArcTransforms]);
 
   useEffect(() => {
+    if (!nearViewport) return;
+
     scrollToIndex(INITIAL_INDEX, 'auto');
     updateArcTransforms();
 
@@ -482,7 +570,7 @@ export function ProductShowcaseSection() {
         window.cancelAnimationFrame(rafIdRef.current);
       }
     };
-  }, [scrollToIndex, updateArcTransforms]);
+  }, [nearViewport, scrollToIndex, updateArcTransforms]);
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia(
@@ -598,6 +686,12 @@ export function ProductShowcaseSection() {
 
   const canScrollPrev = activeIndex > 0;
   const canScrollNext = activeIndex < SHOWCASE_PRODUCTS.length - 1;
+  const activeProduct = SHOWCASE_PRODUCTS[currentBgIndex] ?? SHOWCASE_PRODUCTS[0];
+  const activeTheme = PRODUCT_THEME_MAP[activeProduct.id] ?? DEFAULT_PRODUCT_THEME;
+  const prevProduct = prevBgIndex !== null ? SHOWCASE_PRODUCTS[prevBgIndex] : null;
+  const prevTheme = prevProduct
+    ? (PRODUCT_THEME_MAP[prevProduct.id] ?? DEFAULT_PRODUCT_THEME)
+    : null;
 
   return (
     <section
@@ -606,28 +700,27 @@ export function ProductShowcaseSection() {
       aria-labelledby="products-heading"
       className="relative overflow-hidden bg-[#080706] py-20 text-[#F4EFE6] sm:py-24 lg:py-28"
     >
-      {/* Per-product crossfading radial background & spotlight layers */}
-      {SHOWCASE_PRODUCTS.map((product, idx) => {
-        const isActive = idx === activeIndex;
-        const theme = PRODUCT_THEME_MAP[product.id] ?? DEFAULT_PRODUCT_THEME;
-        return (
-          <div
-            key={`${product.id}-env`}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 transition-opacity duration-700 ease-out"
-            style={{ opacity: isActive ? 1 : 0 }}
-          >
-            <div
-              className="absolute inset-0"
-              style={{ background: theme.envBg }}
-            />
-            <div
-              className="absolute inset-0"
-              style={{ background: theme.envSpotlight }}
-            />
-          </div>
-        );
-      })}
+      {/* Per-product crossfading radial background & spotlight layers (2-slot crossfade) */}
+      <div
+        key={`${activeProduct.id}-env`}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{ opacity: 1 }}
+      >
+        <div className="absolute inset-0" style={{ background: activeTheme.envBg }} />
+        <div className="absolute inset-0" style={{ background: activeTheme.envSpotlight }} />
+      </div>
+      {prevProduct && prevTheme ? (
+        <div
+          key={`${prevProduct.id}-env-exit`}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 transition-opacity duration-500 ease-out"
+          style={{ opacity: exitingBgVisible ? 1 : 0 }}
+        >
+          <div className="absolute inset-0" style={{ background: prevTheme.envBg }} />
+          <div className="absolute inset-0" style={{ background: prevTheme.envSpotlight }} />
+        </div>
+      ) : null}
 
       {/* Subtle golden floor horizon glow beneath the packets */}
       <div
@@ -640,7 +733,7 @@ export function ProductShowcaseSection() {
       />
 
       {/* Subtle floating golden dust particles */}
-      <GoldenDustLayer isActive={isSectionVisible} />
+      {nearViewport ? <GoldenDustLayer isActive={isSectionVisible} /> : null}
 
       {/* Minimal Editorial Header */}
       <div
@@ -727,7 +820,10 @@ export function ProductShowcaseSection() {
               product={product}
               index={index}
               isActive={index === activeIndex}
-              enabled={nearViewport}
+              shouldLoad={
+                nearViewport &&
+                (Math.abs(index - activeIndex) <= 3 || visitedIndices.has(index))
+              }
               onSelect={handleSelectPacket}
               registerRef={registerItemRef}
             />

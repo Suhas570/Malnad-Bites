@@ -1,10 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { BRAND_LOGO } from '../data/assets';
+import { LEGAL_DOC_LIST, type LegalDocId } from '../data/legalContent';
 import { gsap } from '../lib/gsap';
 
 interface FooterNavLink {
   label: string;
   href: string;
+}
+
+interface FooterSectionProps {
+  onOpenLegal?: (docId: LegalDocId) => void;
 }
 
 const FOOTER_NAV_LINKS: FooterNavLink[] = [
@@ -16,7 +21,7 @@ const FOOTER_NAV_LINKS: FooterNavLink[] = [
   { label: 'Contact', href: '#contact' },
 ];
 
-export function FooterSection() {
+export function FooterSection({ onOpenLegal }: FooterSectionProps) {
   const footerRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const bottomBarRef = useRef<HTMLDivElement>(null);
@@ -32,15 +37,14 @@ export function FooterSection() {
       if (contentRef.current) {
         const columns = contentRef.current.querySelectorAll('[data-footer-col]');
         gsap.from(columns, {
-          opacity: 0,
-          y: 20,
-          duration: 0.7,
-          stagger: 0.1,
+          y: 12,
+          duration: 0.45,
+          stagger: 0.08,
           ease: 'power3.out',
-          clearProps: 'transform,opacity',
+          clearProps: 'transform',
           scrollTrigger: {
             trigger: footerRef.current,
-            start: 'top 88%',
+            start: 'top 98%',
             once: true,
           },
         });
@@ -48,15 +52,14 @@ export function FooterSection() {
 
       if (bottomBarRef.current) {
         gsap.from(bottomBarRef.current, {
-          opacity: 0,
           y: 12,
-          duration: 0.65,
-          delay: 0.15,
+          duration: 0.45,
+          delay: 0.1,
           ease: 'power3.out',
-          clearProps: 'transform,opacity',
+          clearProps: 'transform',
           scrollTrigger: {
             trigger: footerRef.current,
-            start: 'top 88%',
+            start: 'top 98%',
             once: true,
           },
         });
@@ -83,6 +86,18 @@ export function FooterSection() {
     });
   };
 
+  const handleLegalClick = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    docId: LegalDocId,
+  ) => {
+    event.preventDefault();
+    const targetHash = `#legal/${docId}`;
+    if (window.location.hash !== targetHash) {
+      window.history.pushState(null, '', targetHash);
+    }
+    onOpenLegal?.(docId);
+  };
+
   return (
     <footer
       ref={footerRef}
@@ -107,10 +122,10 @@ export function FooterSection() {
       <div className="relative mx-auto max-w-[1440px] px-5 pt-14 pb-10 sm:px-8 sm:pt-16 lg:px-12 lg:pt-20">
         <div
           ref={contentRef}
-          className="grid grid-cols-1 gap-10 md:grid-cols-12 md:gap-8 lg:gap-12"
+          className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-12 lg:gap-8 xl:gap-10"
         >
           {/* Brand block */}
-          <div data-footer-col className="md:col-span-5">
+          <div data-footer-col className="sm:col-span-2 lg:col-span-4">
             <a
               href="#home"
               onClick={(e) => handleSmoothScroll(e, '#home')}
@@ -147,7 +162,7 @@ export function FooterSection() {
           <nav
             data-footer-col
             aria-label="Footer navigation"
-            className="md:col-span-3"
+            className="lg:col-span-2"
           >
             <h3 className="font-sans-ui text-xs font-semibold uppercase tracking-[0.22em] text-[#D4A853]">
               Explore
@@ -167,8 +182,32 @@ export function FooterSection() {
             </ul>
           </nav>
 
+          {/* Legal & Policies block */}
+          <nav
+            data-footer-col
+            aria-label="Legal and policies"
+            className="lg:col-span-2"
+          >
+            <h3 className="font-sans-ui text-xs font-semibold uppercase tracking-[0.22em] text-[#D4A853]">
+              Legal &amp; Policies
+            </h3>
+            <ul className="mt-4 space-y-2.5">
+              {LEGAL_DOC_LIST.map((doc) => (
+                <li key={doc.id}>
+                  <a
+                    href={`#legal/${doc.id}`}
+                    onClick={(e) => handleLegalClick(e, doc.id)}
+                    className="inline-block font-sans-ui text-sm text-[#F4EFE6]/75 transition-colors hover:text-[#D4A853] focus-visible:text-[#D4A853] focus-visible:outline-none"
+                  >
+                    {doc.shortLabel}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
           {/* Enquiries cue */}
-          <div data-footer-col className="md:col-span-4">
+          <div data-footer-col className="sm:col-span-2 lg:col-span-4">
             <h3 className="font-sans-ui text-xs font-semibold uppercase tracking-[0.22em] text-[#D4A853]">
               Enquiries &amp; Partnerships
             </h3>
