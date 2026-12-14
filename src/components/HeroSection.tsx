@@ -236,10 +236,10 @@ const HeroSlidePacket = memo(function HeroSlidePacket({
   return (
     <div
       aria-hidden={!isActive}
-      className="absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-[600ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
+      className="absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-[300ms] md:duration-[600ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
       style={{
         opacity: isActive ? 1 : 0,
-        transform: isActive ? 'scale(1) translateY(0px)' : 'scale(0.94) translateY(14px)',
+        transform: isActive ? 'scale(1) translateY(0px)' : 'scale(0.95) translateY(10px)',
         pointerEvents: isActive ? 'auto' : 'none',
       }}
     >
@@ -262,7 +262,7 @@ const HeroSlidePacket = memo(function HeroSlidePacket({
           loading="eager"
           fetchPriority={index === 0 ? 'high' : 'auto'}
           decoding="async"
-          className={`h-full w-full select-none object-contain transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none ${
+          className={`h-full w-full select-none object-contain transition-[opacity,transform] duration-200 md:duration-300 ease-out motion-reduce:transition-none ${
             isReady ? 'opacity-100' : 'opacity-0'
           }`}
           style={
@@ -354,6 +354,12 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     handleMobileChange();
     mobileQuery.addEventListener('change', handleMobileChange);
 
+    if (mobileQuery.matches) {
+      return () => {
+        mobileQuery.removeEventListener('change', handleMobileChange);
+      };
+    }
+
     let idleId: number | null = null;
     let timerId: number | null = null;
     let triggered = false;
@@ -425,10 +431,13 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     });
 
     const nextIdx = (activeSlide + 1) % HERO_SLIDES.length;
+    const next2Idx = (activeSlide + 2) % HERO_SLIDES.length;
     const prevIdx = (activeSlide - 1 + HERO_SLIDES.length) % HERO_SLIDES.length;
     const nextSlide = HERO_SLIDES[nextIdx];
+    const next2Slide = HERO_SLIDES[next2Idx];
     const prevSlide = HERO_SLIDES[prevIdx];
     preloadIsolatedPacket(nextSlide.asset.src, ISOLATION_MODE_BY_SLIDE[nextSlide.id] ?? 'white');
+    preloadIsolatedPacket(next2Slide.asset.src, ISOLATION_MODE_BY_SLIDE[next2Slide.id] ?? 'white');
     preloadIsolatedPacket(prevSlide.asset.src, ISOLATION_MODE_BY_SLIDE[prevSlide.id] ?? 'white');
   }, [activeSlide]);
 
@@ -481,6 +490,8 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
       '(prefers-reduced-motion: reduce)',
     ).matches;
 
+    const isMobileNow = window.matchMedia('(max-width: 767px)').matches;
+
     isProgrammaticScrollRef.current = true;
     if (scrollResetTimerRef.current !== null) {
       window.clearTimeout(scrollResetTimerRef.current);
@@ -488,15 +499,16 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
 
     window.scrollTo({
       top: targetY,
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      behavior: (prefersReducedMotion || isMobileNow ? 'instant' : 'smooth') as ScrollBehavior,
     });
 
     scrollResetTimerRef.current = window.setTimeout(
       () => {
-        isProgrammaticScrollRef.current = false;
         lastScrollYRef.current = window.scrollY;
+        ScrollTrigger.update();
+        isProgrammaticScrollRef.current = false;
       },
-      prefersReducedMotion ? 50 : 650,
+      prefersReducedMotion || isMobileNow ? 120 : 700,
     );
   }, []);
 
@@ -528,7 +540,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
 
     const isInsideHeroStage = () => {
       const rect = outer.getBoundingClientRect();
-      return rect.top <= 4 && rect.bottom >= window.innerHeight - 24;
+      return rect.top <= 12 && rect.bottom >= window.innerHeight - 40;
     };
 
     const handleWheel = (event: WheelEvent) => {
@@ -677,14 +689,14 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
 
         if (outerRef.current && scrollZoomRef.current) {
           gsap.to(scrollZoomRef.current, {
-            scale: 1.24,
-            y: -24,
+            scale: isMobileViewport ? 1.06 : 1.24,
+            y: isMobileViewport ? 4 : -24,
             ease: 'none',
             scrollTrigger: {
               trigger: outerRef.current,
               start: 'top top',
               end: 'bottom bottom',
-              scrub: 0.45,
+              scrub: isMobileViewport ? 0.25 : 0.45,
             },
           });
         }
@@ -935,12 +947,12 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
         ) : null}
 
         {/* Main Hero Content Grid — Mobile stacked, Desktop explicit 40% / 60% split */}
-        <div className="relative z-20 mx-auto grid h-full w-full max-w-[1440px] grid-cols-1 items-center gap-4 px-4 pt-20 pb-6 sm:gap-6 sm:px-8 sm:pt-24 sm:pb-8 lg:grid-cols-[40fr_60fr] lg:gap-8 lg:px-12 lg:pt-16 lg:pb-10">
+        <div className="relative z-20 mx-auto grid h-full w-full max-w-[1440px] grid-cols-1 items-center gap-2 px-4 pt-16 pb-4 sm:gap-6 sm:px-8 sm:pt-24 sm:pb-8 lg:grid-cols-[40fr_60fr] lg:gap-8 lg:px-12 lg:pt-16 lg:pb-10">
           {/* Dominant Product Stage — Mobile top/center, Desktop Right 60% */}
           <div className="order-1 flex items-center justify-center lg:order-2">
             <div
               ref={scrollZoomRef}
-              className="relative flex w-full max-w-[280px] items-center justify-center sm:max-w-[440px] md:max-w-[520px] lg:max-w-[740px] xl:max-w-[840px]"
+              className="relative flex w-full max-w-[260px] items-center justify-center sm:max-w-[440px] md:max-w-[520px] lg:max-w-[740px] xl:max-w-[840px]"
             >
               <div
                 ref={parallaxStageRef}
@@ -951,7 +963,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
                   aria-hidden="true"
                   className="pointer-events-none absolute -inset-[14%] rounded-full md:blur-3xl transition-all duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
                   style={{
-                    background: `radial-gradient(circle at 48% 46%, ${currentSlide.rimGlow} 0%, ${currentSlide.haloColor} 48%, transparent 76%)`,
+                    background: `radial-gradient(circle at 48% 46%, ${currentSlide.rimGlow} 0%, ${currentSlide.haloColor} 42%, transparent 68%)`,
                   }}
                 />
                 <div
@@ -983,7 +995,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
                 {/* Crossfading Packet Photographs with Zero-Gravity Suspension */}
                 <div
                   ref={floatStageRef}
-                  className="relative flex h-[36svh] min-h-[220px] max-h-[710px] w-full items-center justify-center will-change-transform sm:h-[52svh] lg:h-[71svh] xl:h-[73svh]"
+                  className="relative flex h-[34svh] min-h-[200px] max-h-[710px] w-full items-center justify-center will-change-transform sm:h-[52svh] lg:h-[71svh] xl:h-[73svh]"
                 >
                   {HERO_SLIDES.map((slide, idx) => {
                     const shouldMount = idx === activeSlide || visitedSlides.has(idx);
@@ -1047,7 +1059,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
               </div>
 
               <div
-                className="flex max-w-full flex-wrap items-center justify-center gap-1.5 sm:gap-2 lg:justify-start"
+                className="flex max-w-full flex-wrap items-center justify-center gap-1 sm:gap-2 lg:justify-start"
                 role="tablist"
                 aria-label="Product slides"
               >
@@ -1062,7 +1074,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
                       aria-label={`${slide.indexLabel} — ${slide.title}`}
                       title={slide.title}
                       onClick={() => selectSlide(idx)}
-                      className={`flex h-8 min-w-[2.1rem] items-center justify-center rounded-full border px-2 font-sans-ui text-[11px] font-semibold tracking-[0.16em] tabular-nums transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A853] sm:min-w-[2.25rem] sm:px-2.5 ${
+                      className={`flex h-8 min-w-[1.85rem] items-center justify-center rounded-full border px-1.5 font-sans-ui text-[11px] font-semibold tracking-[0.12em] tabular-nums transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A853] sm:min-w-[2.25rem] sm:px-2.5 sm:tracking-[0.16em] ${
                         isActive
                           ? 'border-[#D4A853]/80 bg-[#D4A853]/18 text-[#D4A853] shadow-[0_0_20px_rgba(212,168,83,0.22)]'
                           : 'border-[#F4EFE6]/15 bg-[#080706]/45 text-[#A89F91] hover:border-[#D4A853]/45 hover:text-[#F4EFE6]'

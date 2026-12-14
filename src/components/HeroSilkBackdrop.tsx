@@ -125,7 +125,7 @@ function SilkStack({
 }) {
   return (
     <div
-      className={`absolute inset-0 transition-opacity duration-[650ms] ease-[cubic-bezier(0.65,0,0.35,1)] ${className ?? ''}`}
+      className={`absolute inset-0 transition-opacity duration-[320ms] md:duration-[650ms] ease-[cubic-bezier(0.65,0,0.35,1)] ${className ?? ''}`}
       style={{ opacity }}
     >
       {/* Deep velvet crease & silk base concentrated behind right 60% stage */}
