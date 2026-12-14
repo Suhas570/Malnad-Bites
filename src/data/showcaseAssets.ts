@@ -101,9 +101,9 @@ const ISOLATED_META_BY_ID: Record<string, IsolatedMeta> = {
     dominantPalette: { primary: [246, 219, 2], secondary: [8, 136, 40] },
   },
   'product-07': {
-    width: 640,
-    height: 725,
-    aspectRatio: 0.8828,
+    width: 638,
+    height: 949,
+    aspectRatio: 0.6723,
     dominantPalette: { primary: [246, 220, 1], secondary: [8, 138, 59] },
   },
   'product-08': {

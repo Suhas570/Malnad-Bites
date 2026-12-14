@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BRAND_LOGO } from '../data/assets';
 
 const FADE_OUT_DURATION_MS = 500;
-const STALLED_FALLBACK_MS = 3000;
-const MAX_SAFETY_TIMEOUT_MS = 7500;
+const STALLED_FALLBACK_MS = 5000;
+const MAX_SAFETY_TIMEOUT_MS = 10000;
 const MOBILE_INTRO_HOLD_MS = 250;
 const MOBILE_FADE_OUT_MS = 220;
 
@@ -81,32 +81,44 @@ export function LoadingVideoOverlay() {
 
     const video = videoRef.current;
     if (video) {
-      const playPromise = video.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          dismissImmediately();
-        });
-      }
-    }
+      video.muted = true;
+      video.defaultMuted = true;
+      const attemptPlay = () => {
+        const playPromise = video.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            // Will retry on canplay; if still blocked, stalledTimer/safetyTimer handles it
+          });
+        }
+      };
+      attemptPlay();
+      video.addEventListener('canplay', attemptPlay, { once: true });
 
-    const stalledTimer = window.setTimeout(() => {
-      const currentVideo = videoRef.current;
-      const notStarted =
-        !hasStartedRef.current &&
-        (!currentVideo || currentVideo.paused || currentVideo.currentTime === 0);
-      if (notStarted) {
+      const stalledTimer = window.setTimeout(() => {
+        const currentVideo = videoRef.current;
+        const notStarted =
+          !hasStartedRef.current &&
+          (!currentVideo || currentVideo.paused || currentVideo.currentTime === 0);
+        if (notStarted) {
+          triggerDismiss();
+        }
+      }, STALLED_FALLBACK_MS);
+
+      const maxSafetyTimer = window.setTimeout(() => {
         triggerDismiss();
-      }
-    }, STALLED_FALLBACK_MS);
+      }, MAX_SAFETY_TIMEOUT_MS);
 
-    const maxSafetyTimer = window.setTimeout(() => {
-      triggerDismiss();
-    }, MAX_SAFETY_TIMEOUT_MS);
+      return () => {
+        motionQuery.removeEventListener('change', handleMotionChange);
+        video.removeEventListener('canplay', attemptPlay);
+        window.clearTimeout(stalledTimer);
+        window.clearTimeout(maxSafetyTimer);
+        clearTimers();
+      };
+    }
 
     return () => {
       motionQuery.removeEventListener('change', handleMotionChange);
-      window.clearTimeout(stalledTimer);
-      window.clearTimeout(maxSafetyTimer);
       clearTimers();
     };
   }, [shouldRender, isMobile, dismissImmediately, triggerDismiss, clearTimers]);
@@ -187,7 +199,7 @@ export function LoadingVideoOverlay() {
         autoPlay
         muted
         playsInline
-        preload="metadata"
+        preload="auto"
         onPlaying={() => {
           hasStartedRef.current = true;
         }}

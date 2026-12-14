@@ -306,6 +306,9 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
   const resizeTimerRef = useRef<number | null>(null);
   const lastScrollYRef = useRef(0);
   const floatTweenRef = useRef<gsap.core.Tween | null>(null);
+  const wheelLockUntilRef = useRef(0);
+  const touchStartYRef = useRef<number | null>(null);
+  const touchSteppedRef = useRef(false);
 
   const [visitedSlides, setVisitedSlides] = useState<Set<number>>(() => new Set([0]));
   const [isHeroVisible, setIsHeroVisible] = useState(true);
@@ -517,6 +520,82 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handlePrev, handleNext]);
+
+  // Sequential 1-step-per-scroll navigation (01 <-> 09) on wheel and touch inside Hero
+  useEffect(() => {
+    const outer = outerRef.current;
+    if (!outer) return;
+
+    const isInsideHeroStage = () => {
+      const rect = outer.getBoundingClientRect();
+      return rect.top <= 4 && rect.bottom >= window.innerHeight - 24;
+    };
+
+    const handleWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 4) return;
+      if (!isInsideHeroStage()) return;
+
+      const current = activeSlideRef.current;
+      const goingDown = event.deltaY > 0;
+      const goingUp = event.deltaY < 0;
+
+      if (goingDown && current < HERO_SLIDES.length - 1) {
+        event.preventDefault();
+        const now = performance.now();
+        if (now < wheelLockUntilRef.current) return;
+        wheelLockUntilRef.current = now + 420;
+        selectSlide(current + 1);
+      } else if (goingUp && current > 0) {
+        event.preventDefault();
+        const now = performance.now();
+        if (now < wheelLockUntilRef.current) return;
+        wheelLockUntilRef.current = now + 420;
+        selectSlide(current - 1);
+      }
+    };
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) return;
+      touchStartYRef.current = event.touches[0].clientY;
+      touchSteppedRef.current = false;
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      if (touchStartYRef.current === null || event.touches.length !== 1) return;
+      if (!isInsideHeroStage()) return;
+
+      const dy = touchStartYRef.current - event.touches[0].clientY;
+      if (Math.abs(dy) < 18) return;
+
+      const current = activeSlideRef.current;
+      const goingDown = dy > 0;
+      const goingUp = dy < 0;
+
+      if ((goingDown && current < HERO_SLIDES.length - 1) || (goingUp && current > 0)) {
+        event.preventDefault();
+        if (touchSteppedRef.current) return;
+        touchSteppedRef.current = true;
+        selectSlide(goingDown ? current + 1 : current - 1);
+      }
+    };
+
+    const handleTouchEnd = () => {
+      touchStartYRef.current = null;
+      touchSteppedRef.current = false;
+    };
+
+    outer.addEventListener('wheel', handleWheel, { passive: false });
+    outer.addEventListener('touchstart', handleTouchStart, { passive: true });
+    outer.addEventListener('touchmove', handleTouchMove, { passive: false });
+    outer.addEventListener('touchend', handleTouchEnd, { passive: true });
+
+    return () => {
+      outer.removeEventListener('wheel', handleWheel);
+      outer.removeEventListener('touchstart', handleTouchStart);
+      outer.removeEventListener('touchmove', handleTouchMove);
+      outer.removeEventListener('touchend', handleTouchEnd);
+    };
+  }, [selectSlide]);
 
   // Initial mount reveal + ScrollTrigger choreography + suspension + 2.5D quickTo setup
   useEffect(() => {
