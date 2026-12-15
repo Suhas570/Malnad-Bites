@@ -359,19 +359,15 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     handleMobileChange();
     mobileQuery.addEventListener('change', handleMobileChange);
 
-    if (mobileQuery.matches) {
-      return () => {
-        mobileQuery.removeEventListener('change', handleMobileChange);
-      };
-    }
-
     let idleId: number | null = null;
     let timerId: number | null = null;
+    let fallbackTimerId: number | null = null;
     let triggered = false;
 
     const removeInteractionListeners = () => {
       window.removeEventListener('pointermove', handleFirstInteraction);
       window.removeEventListener('pointerdown', handleFirstInteraction);
+      window.removeEventListener('touchstart', handleFirstInteraction);
       window.removeEventListener('scroll', handleFirstInteraction);
       window.removeEventListener('keydown', handleFirstInteraction);
     };
@@ -386,17 +382,17 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
         window.clearTimeout(timerId);
         timerId = null;
       }
+      if (fallbackTimerId !== null) {
+        window.clearTimeout(fallbackTimerId);
+        fallbackTimerId = null;
+      }
     };
 
     const mountParticles = () => {
       setShowParticles(true);
     };
 
-    const handleFirstInteraction = () => {
-      if (triggered) return;
-      triggered = true;
-      removeInteractionListeners();
-
+    const scheduleMount = (delayMs: number) => {
       timerId = window.setTimeout(() => {
         timerId = null;
         if (typeof window.requestIdleCallback === 'function') {
@@ -405,18 +401,38 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
               idleId = null;
               mountParticles();
             },
-            { timeout: 1000 },
+            { timeout: 600 },
           );
         } else {
           mountParticles();
         }
-      }, 1000);
+      }, delayMs);
+    };
+
+    const handleFirstInteraction = () => {
+      if (triggered) return;
+      triggered = true;
+      if (fallbackTimerId !== null) {
+        window.clearTimeout(fallbackTimerId);
+        fallbackTimerId = null;
+      }
+      removeInteractionListeners();
+      scheduleMount(mobileQuery.matches ? 250 : 900);
     };
 
     window.addEventListener('pointermove', handleFirstInteraction, { passive: true, once: true });
     window.addEventListener('pointerdown', handleFirstInteraction, { passive: true, once: true });
+    window.addEventListener('touchstart', handleFirstInteraction, { passive: true, once: true });
     window.addEventListener('scroll', handleFirstInteraction, { passive: true, once: true });
     window.addEventListener('keydown', handleFirstInteraction, { passive: true, once: true });
+
+    // Mount 3D sculpted snacks & particles automatically after initial paint window on mobile & desktop
+    fallbackTimerId = window.setTimeout(() => {
+      if (triggered) return;
+      triggered = true;
+      removeInteractionListeners();
+      scheduleMount(0);
+    }, 1800);
 
     return () => {
       mobileQuery.removeEventListener('change', handleMobileChange);
@@ -483,6 +499,9 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
   const selectSlide = useCallback((index: number) => {
     onSlideChangeRef.current(index);
 
+    const isMobileNow = window.matchMedia('(max-width: 767px)').matches;
+    if (isMobileNow) return;
+
     if (!outerRef.current) return;
     const outerTop = outerRef.current.getBoundingClientRect().top + window.scrollY;
     const scrollableDistance = Math.max(0, outerRef.current.offsetHeight - window.innerHeight);
@@ -495,8 +514,6 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
       '(prefers-reduced-motion: reduce)',
     ).matches;
 
-    const isMobileNow = window.matchMedia('(max-width: 767px)').matches;
-
     isProgrammaticScrollRef.current = true;
     if (scrollResetTimerRef.current !== null) {
       window.clearTimeout(scrollResetTimerRef.current);
@@ -504,7 +521,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
 
     window.scrollTo({
       top: targetY,
-      behavior: (prefersReducedMotion || isMobileNow ? 'instant' : 'smooth') as ScrollBehavior,
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
     });
 
     scrollResetTimerRef.current = window.setTimeout(
@@ -513,7 +530,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
         ScrollTrigger.update();
         isProgrammaticScrollRef.current = false;
       },
-      prefersReducedMotion || isMobileNow ? 120 : 700,
+      prefersReducedMotion ? 120 : 700,
     );
   }, []);
 
@@ -544,6 +561,9 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     if (!outer) return;
 
     const isInsideHeroStage = () => {
+      if (window.matchMedia('(max-width: 767px)').matches) {
+        return window.scrollY <= 24;
+      }
       const rect = outer.getBoundingClientRect();
       return rect.top <= 12 && rect.bottom >= window.innerHeight - 40;
     };
@@ -582,18 +602,20 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
       if (!isInsideHeroStage()) return;
 
       const dy = touchStartYRef.current - event.touches[0].clientY;
-      if (Math.abs(dy) < 6) return;
+      if (Math.abs(dy) < 16) return;
 
       const current = activeSlideRef.current;
       const goingDown = dy > 0;
       const goingUp = dy < 0;
 
       if ((goingDown && current < HERO_SLIDES.length - 1) || (goingUp && current > 0)) {
-        event.preventDefault();
+        if (event.cancelable) {
+          event.preventDefault();
+        }
         if (touchSteppedRef.current) return;
         const now = performance.now();
         if (now < touchLockUntilRef.current) return;
-        touchLockUntilRef.current = now + 450;
+        touchLockUntilRef.current = now + 420;
         touchSteppedRef.current = true;
         selectSlide(goingDown ? current + 1 : current - 1);
       }
@@ -642,7 +664,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     window.addEventListener('resize', handleResize, { passive: true });
 
     const ctx = gsap.context(() => {
-      if (outerRef.current) {
+      if (!isMobileViewport && outerRef.current) {
         ScrollTrigger.create({
           trigger: outerRef.current,
           start: 'top top',
@@ -735,11 +757,18 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
         // Subtle zero-gravity suspension layered cleanly inside parallaxStageRef
         if (floatStageRef.current) {
           if (isMobileViewport) {
-            gsap.set(floatStageRef.current, { y: -5 });
+            gsap.set(floatStageRef.current, {
+              transformPerspective: 1200,
+              y: -8,
+              rotateZ: -1.8,
+              rotateY: -2.4,
+            });
             floatTweenRef.current = gsap.to(floatStageRef.current, {
-              y: 5,
-              duration: 3.8,
-              delay: 0.6,
+              y: 8,
+              rotateZ: 1.2,
+              rotateY: 2.4,
+              duration: 4.4,
+              delay: 0.4,
               ease: 'sine.inOut',
               yoyo: true,
               repeat: -1,
@@ -812,15 +841,15 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     if (prefersReducedMotion) return;
 
     const progress = activeSlide / (HERO_SLIDES.length - 1);
-    const targetScale = 1 + progress * 0.14;
-    const targetY = progress * 8;
-    const spotScale = 1 + progress * 0.12;
+    const targetScale = 1 + progress * 0.18;
+    const targetY = progress * 6;
+    const spotScale = 1 + progress * 0.16;
 
     if (scrollZoomRef.current) {
       gsap.to(scrollZoomRef.current, {
         scale: targetScale,
         y: targetY,
-        duration: 0.36,
+        duration: 0.42,
         ease: 'power2.out',
         overwrite: 'auto',
       });
@@ -828,7 +857,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     if (spotlightLayerRef.current) {
       gsap.to(spotlightLayerRef.current, {
         scale: spotScale,
-        duration: 0.36,
+        duration: 0.42,
         ease: 'power2.out',
         overwrite: 'auto',
       });
@@ -894,13 +923,17 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
   }, []);
 
   return (
-    <div ref={outerRef} className="relative h-[460vh] w-full bg-[#080706]">
+    <div ref={outerRef} className="relative h-[100svh] md:h-[460vh] w-full bg-[#080706]">
       <section
         ref={stickyRef}
         data-hero-stage
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         aria-label="Featured products showcase"
+        style={{
+          touchAction:
+            isLightweightMobile && activeSlide < HERO_SLIDES.length - 1 ? 'none' : undefined,
+        }}
         className="sticky top-0 flex h-[100svh] min-h-[620px] w-full items-center overflow-hidden overflow-x-hidden"
       >
         {/* Crossfading cinematic environments (2-slot crossfade) */}
