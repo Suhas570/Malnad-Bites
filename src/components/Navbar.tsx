@@ -84,14 +84,16 @@ export function Navbar({ activeSlide, totalSlides }: NavbarProps) {
               : 'border border-transparent bg-transparent hover:border-[#D4A853]/35'
           }`}
         >
-          <span className="inline-flex shrink-0 items-center justify-center rounded-xl border border-[#D4A853]/35 bg-[#F7F3EA]/95 px-2.5 py-1 shadow-sm">
+          <div className="flex h-10 w-[3.75rem] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#D4A853]/40 bg-[#F7F3EA] p-1 shadow-sm sm:h-12 sm:w-[4.5rem]">
             <img
               src={BRAND_LOGO.src}
               alt="Malnad Bites & Delights"
-              className="h-9 w-auto shrink-0 object-contain sm:h-11"
+              width="360"
+              height="240"
+              className="h-full w-full object-contain"
               decoding="async"
             />
-          </span>
+          </div>
           <span className="font-display truncate text-xs font-semibold tracking-[0.06em] text-[#F4EFE6] transition-colors sm:text-base">
             Malnad Bites &amp; Delights
           </span>
