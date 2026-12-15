@@ -236,10 +236,14 @@ const HeroSlidePacket = memo(function HeroSlidePacket({
   return (
     <div
       aria-hidden={!isActive}
-      className="absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-[300ms] md:duration-[600ms] ease-[cubic-bezier(0.65,0,0.35,1)]"
+      className="absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-[340ms] md:duration-[600ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:ease-[cubic-bezier(0.65,0,0.35,1)]"
       style={{
         opacity: isActive ? 1 : 0,
-        transform: isActive ? 'scale(1) translateY(0px)' : 'scale(0.95) translateY(10px)',
+        transform: isActive
+          ? 'scale(1) translateY(0px)'
+          : isLightweightMobile
+            ? 'scale(0.88) translateY(16px)'
+            : 'scale(0.94) translateY(14px)',
         pointerEvents: isActive ? 'auto' : 'none',
       }}
     >
@@ -307,6 +311,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
   const lastScrollYRef = useRef(0);
   const floatTweenRef = useRef<gsap.core.Tween | null>(null);
   const wheelLockUntilRef = useRef(0);
+  const touchLockUntilRef = useRef(0);
   const touchStartYRef = useRef<number | null>(null);
   const touchSteppedRef = useRef(false);
 
@@ -577,7 +582,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
       if (!isInsideHeroStage()) return;
 
       const dy = touchStartYRef.current - event.touches[0].clientY;
-      if (Math.abs(dy) < 18) return;
+      if (Math.abs(dy) < 6) return;
 
       const current = activeSlideRef.current;
       const goingDown = dy > 0;
@@ -586,6 +591,9 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
       if ((goingDown && current < HERO_SLIDES.length - 1) || (goingUp && current > 0)) {
         event.preventDefault();
         if (touchSteppedRef.current) return;
+        const now = performance.now();
+        if (now < touchLockUntilRef.current) return;
+        touchLockUntilRef.current = now + 450;
         touchSteppedRef.current = true;
         selectSlide(goingDown ? current + 1 : current - 1);
       }
@@ -659,14 +667,23 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
             const currentCenter = current * step;
 
             if (p < 0.04) {
-              if (current !== 0) onSlideChangeRef.current(0);
+              if (current !== 0) {
+                onSlideChangeRef.current(isMobileViewport ? Math.max(0, current - 1) : 0);
+              }
             } else if (p > 0.92 && currentScrollY > 200) {
-              if (current !== 8) onSlideChangeRef.current(8);
+              if (current !== 8) {
+                onSlideChangeRef.current(isMobileViewport ? Math.min(8, current + 1) : 8);
+              }
             } else if (
               (p >= currentCenter + 0.08 && currentScrollY > 40) ||
               p <= currentCenter - 0.08
             ) {
-              const target = Math.min(8, Math.max(0, Math.floor((p + 0.04) / step)));
+              const rawTarget = Math.min(8, Math.max(0, Math.floor((p + 0.04) / step)));
+              const target = isMobileViewport
+                ? rawTarget > current
+                  ? Math.min(8, current + 1)
+                  : Math.max(0, current - 1)
+                : rawTarget;
               if (target !== current) {
                 onSlideChangeRef.current(target);
               }
@@ -687,21 +704,21 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
           });
         }
 
-        if (outerRef.current && scrollZoomRef.current) {
+        if (!isMobileViewport && outerRef.current && scrollZoomRef.current) {
           gsap.to(scrollZoomRef.current, {
-            scale: isMobileViewport ? 1.06 : 1.24,
-            y: isMobileViewport ? 4 : -24,
+            scale: 1.24,
+            y: -24,
             ease: 'none',
             scrollTrigger: {
               trigger: outerRef.current,
               start: 'top top',
               end: 'bottom bottom',
-              scrub: isMobileViewport ? 0.25 : 0.45,
+              scrub: 0.45,
             },
           });
         }
 
-        if (outerRef.current && spotlightLayerRef.current) {
+        if (!isMobileViewport && outerRef.current && spotlightLayerRef.current) {
           gsap.to(spotlightLayerRef.current, {
             scale: 1.18,
             opacity: 0.95,
@@ -716,23 +733,35 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
         }
 
         // Subtle zero-gravity suspension layered cleanly inside parallaxStageRef
-        if (!isMobileViewport && floatStageRef.current) {
-          gsap.set(floatStageRef.current, {
-            transformPerspective: 1200,
-            y: -11,
-            rotateZ: -2.2,
-            rotateY: -3,
-          });
-          floatTweenRef.current = gsap.to(floatStageRef.current, {
-            y: 11,
-            rotateZ: 1.4,
-            rotateY: 3,
-            duration: 4.8,
-            delay: 1.0,
-            ease: 'sine.inOut',
-            yoyo: true,
-            repeat: -1,
-          });
+        if (floatStageRef.current) {
+          if (isMobileViewport) {
+            gsap.set(floatStageRef.current, { y: -5 });
+            floatTweenRef.current = gsap.to(floatStageRef.current, {
+              y: 5,
+              duration: 3.8,
+              delay: 0.6,
+              ease: 'sine.inOut',
+              yoyo: true,
+              repeat: -1,
+            });
+          } else {
+            gsap.set(floatStageRef.current, {
+              transformPerspective: 1200,
+              y: -11,
+              rotateZ: -2.2,
+              rotateY: -3,
+            });
+            floatTweenRef.current = gsap.to(floatStageRef.current, {
+              y: 11,
+              rotateZ: 1.4,
+              rotateY: 3,
+              duration: 4.8,
+              delay: 1.0,
+              ease: 'sine.inOut',
+              yoyo: true,
+              repeat: -1,
+            });
+          }
         }
       }
 
@@ -774,6 +803,38 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
     };
   }, []);
 
+  // Mobile cinematic zoom & spotlight progression synced smoothly to activeSlide
+  useEffect(() => {
+    if (!isLightweightMobile) return;
+    const prefersReducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    ).matches;
+    if (prefersReducedMotion) return;
+
+    const progress = activeSlide / (HERO_SLIDES.length - 1);
+    const targetScale = 1 + progress * 0.14;
+    const targetY = progress * 8;
+    const spotScale = 1 + progress * 0.12;
+
+    if (scrollZoomRef.current) {
+      gsap.to(scrollZoomRef.current, {
+        scale: targetScale,
+        y: targetY,
+        duration: 0.36,
+        ease: 'power2.out',
+        overwrite: 'auto',
+      });
+    }
+    if (spotlightLayerRef.current) {
+      gsap.to(spotlightLayerRef.current, {
+        scale: spotScale,
+        duration: 0.36,
+        ease: 'power2.out',
+        overwrite: 'auto',
+      });
+    }
+  }, [activeSlide, isLightweightMobile]);
+
   // Subtle editorial typography transition when switching slides
   useEffect(() => {
     if (!hasMountedRef.current) {
@@ -793,7 +854,7 @@ export function HeroSection({ activeSlide, onSlideChange }: HeroSectionProps) {
         {
           y: 0,
           opacity: 1,
-          duration: 0.55,
+          duration: isLightweightMobile ? 0.3 : 0.55,
           stagger: 0.05,
           ease: 'power3.out',
           overwrite: 'auto',
