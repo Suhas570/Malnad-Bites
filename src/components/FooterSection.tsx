@@ -131,7 +131,7 @@ export function FooterSection({ onOpenLegal }: FooterSectionProps) {
               onClick={(e) => handleSmoothScroll(e, '#home')}
               className="inline-flex max-w-full items-center gap-3 rounded-2xl border border-[#D4A853]/25 bg-[#080706]/80 px-3 py-2 pr-4 shadow-[0_8px_28px_rgba(0,0,0,0.45)] transition-colors hover:border-[#D4A853]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A853] sm:gap-3.5"
             >
-              <div className="flex h-13 w-[4.875rem] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#D4A853]/40 bg-[#F7F3EA] p-1 shadow-sm sm:h-15 sm:w-[5.625rem]">
+              <div className="flex h-14 w-[5.5rem] shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#D4A853]/45 bg-[#F7F3EA] p-1.5 shadow-sm sm:h-16 sm:w-[6.25rem]">
                 <img
                   src={BRAND_LOGO.src}
                   alt="Malnad Bites & Delights"
